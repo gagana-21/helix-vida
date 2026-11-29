@@ -1,85 +1,142 @@
-"""All reading/writing of CSV files lives here, so pages stay simple."""
+"""CSV storage locally; isolated temporary session storage in public demo mode."""
+
 import os
+from datetime import datetime
 
 import pandas as pd
+import streamlit as st
 
 PATIENTS_FILE = "patients.csv"
 CHECKINS_FILE = "checkins.csv"
 CONSENT_FILE = "consent.csv"
+CONTACTS_FILE = "contacts.csv"
 
+PATIENT_COLUMNS = [
+    "Patient ID", "Patient Name", "Age", "Diabetes Type",
+    "Discharge Date", "Hospital", "Recovery notes",
+]
 CHECKIN_COLUMNS = [
     "Patient ID", "Date", "Glucose", "Took medicines",
     "Symptoms", "Status", "Reasons",
 ]
+CONSENT_COLUMNS = ["Patient ID", "Consent"]
+CONTACT_COLUMNS = ["Patient ID", "Called at", "Navigator", "Status at call", "Note"]
+
+
+def is_public_demo():
+    """Enable temporary per-Streamlit-session storage only when explicitly configured."""
+    if os.getenv("VCU_PUBLIC_DEMO", "").strip().lower() == "true":
+        return True
+    try:
+        return str(st.secrets.get("VCU_PUBLIC_DEMO", "false")).strip().lower() == "true"
+    except Exception:
+        return False
+
+
+def _load_table(session_key, filename, columns):
+    if is_public_demo():
+        if session_key not in st.session_state:
+            st.session_state[session_key] = pd.DataFrame(columns=columns)
+        return st.session_state[session_key].copy()
+
+    if os.path.exists(filename):
+        return pd.read_csv(filename, dtype=str).fillna("")
+    return pd.DataFrame(columns=columns)
+
+
+def _save_table(session_key, filename, dataframe):
+    if is_public_demo():
+        st.session_state[session_key] = dataframe.copy()
+    else:
+        dataframe.to_csv(filename, index=False)
 
 
 def load_patients():
-    if os.path.exists(PATIENTS_FILE):
-        return pd.read_csv(PATIENTS_FILE, dtype=str).fillna("")
-    return pd.DataFrame()
+    return _load_table("_vcu_demo_patients", PATIENTS_FILE, PATIENT_COLUMNS)
+
+
+def add_patient(patient_data: dict) -> bool:
+    """Add a patient; return False when the patient ID already exists."""
+    patients = load_patients()
+    patient_id = str(patient_data.get("Patient ID", "")).strip()
+    if not patient_id:
+        return False
+    if not patients.empty and patient_id in patients["Patient ID"].astype(str).values:
+        return False
+
+    new_patient = pd.DataFrame([patient_data])
+    updated = pd.concat([patients, new_patient], ignore_index=True)
+    _save_table("_vcu_demo_patients", PATIENTS_FILE, updated)
+    return True
 
 
 def load_checkins():
-    if os.path.exists(CHECKINS_FILE):
-        return pd.read_csv(CHECKINS_FILE, dtype=str).fillna("")
-    return pd.DataFrame(columns=CHECKIN_COLUMNS)
+    return _load_table("_vcu_demo_checkins", CHECKINS_FILE, CHECKIN_COLUMNS)
 
 
 def save_checkin(row: dict):
-    df = pd.concat([load_checkins(), pd.DataFrame([row])], ignore_index=True)
-    df.to_csv(CHECKINS_FILE, index=False)
+    checkins = load_checkins()
+    updated = pd.concat([checkins, pd.DataFrame([row])], ignore_index=True)
+    _save_table("_vcu_demo_checkins", CHECKINS_FILE, updated)
 
 
 def get_consent(patient_id: str) -> bool:
-    if not os.path.exists(CONSENT_FILE):
+    consent = _load_table("_vcu_demo_consent", CONSENT_FILE, CONSENT_COLUMNS)
+    if consent.empty or "Patient ID" not in consent.columns:
         return False
-    df = pd.read_csv(CONSENT_FILE, dtype=str)
-    rows = df[df["Patient ID"] == patient_id]
-    return (not rows.empty) and rows.iloc[-1]["Consent"] == "yes"
+    rows = consent[consent["Patient ID"].astype(str) == str(patient_id)]
+    return (not rows.empty) and str(rows.iloc[-1]["Consent"]).lower() == "yes"
 
 
 def set_consent(patient_id: str, value: bool):
-    if os.path.exists(CONSENT_FILE):
-        df = pd.read_csv(CONSENT_FILE, dtype=str)
-        df = df[df["Patient ID"] != patient_id]
-    else:
-        df = pd.DataFrame(columns=["Patient ID", "Consent"])
-    new_row = pd.DataFrame([{"Patient ID": patient_id,
-                             "Consent": "yes" if value else "no"}])
-    pd.concat([df, new_row], ignore_index=True).to_csv(CONSENT_FILE, index=False)
+    consent = _load_table("_vcu_demo_consent", CONSENT_FILE, CONSENT_COLUMNS)
+    consent = consent[consent["Patient ID"].astype(str) != str(patient_id)]
+    new_row = pd.DataFrame([{
+        "Patient ID": str(patient_id),
+        "Consent": "yes" if value else "no",
+    }])
+    updated = pd.concat([consent, new_row], ignore_index=True)
+    _save_table("_vcu_demo_consent", CONSENT_FILE, updated)
 
 
-def delete_patient(patient_id: str):
-    """Delete a patient and their associated records."""
+def load_contacts():
+    return _load_table("_vcu_demo_contacts", CONTACTS_FILE, CONTACT_COLUMNS)
 
+
+def save_contact(patient_id: str, navigator: str, note: str, status: str):
+    row = {
+        "Patient ID": str(patient_id),
+        "Called at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "Navigator": navigator,
+        "Status at call": status,
+        "Note": note,
+    }
+    contacts = load_contacts()
+    updated = pd.concat([contacts, pd.DataFrame([row])], ignore_index=True)
+    _save_table("_vcu_demo_contacts", CONTACTS_FILE, updated)
+
+
+def delete_patient(patient_id: str) -> bool:
+    """Delete a patient and all associated check-in, consent, and call-log records."""
     patients = load_patients()
-
     if patients.empty or "Patient ID" not in patients.columns:
         return False
 
-    updated_patients = patients[
-        patients["Patient ID"] != patient_id
-    ]
-
+    updated_patients = patients[patients["Patient ID"].astype(str) != str(patient_id)]
     if len(updated_patients) == len(patients):
         return False
 
-    updated_patients.to_csv(PATIENTS_FILE, index=False)
+    _save_table("_vcu_demo_patients", PATIENTS_FILE, updated_patients)
 
-    if os.path.exists(CHECKINS_FILE):
-        checkins = pd.read_csv(CHECKINS_FILE, dtype=str).fillna("")
-        if "Patient ID" in checkins.columns:
-            checkins = checkins[
-                checkins["Patient ID"] != patient_id
-            ]
-            checkins.to_csv(CHECKINS_FILE, index=False)
-
-    if os.path.exists(CONSENT_FILE):
-        consent = pd.read_csv(CONSENT_FILE, dtype=str).fillna("")
-        if "Patient ID" in consent.columns:
-            consent = consent[
-                consent["Patient ID"] != patient_id
-            ]
-            consent.to_csv(CONSENT_FILE, index=False)
+    for key, filename, columns, loader in [
+        ("_vcu_demo_checkins", CHECKINS_FILE, CHECKIN_COLUMNS, load_checkins),
+        ("_vcu_demo_consent", CONSENT_FILE, CONSENT_COLUMNS,
+         lambda: _load_table("_vcu_demo_consent", CONSENT_FILE, CONSENT_COLUMNS)),
+        ("_vcu_demo_contacts", CONTACTS_FILE, CONTACT_COLUMNS, load_contacts),
+    ]:
+        table = loader()
+        if "Patient ID" in table.columns:
+            table = table[table["Patient ID"].astype(str) != str(patient_id)]
+            _save_table(key, filename, table)
 
     return True
