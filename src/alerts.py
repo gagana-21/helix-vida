@@ -87,3 +87,27 @@ def patient_status(patient, checkins, rules, today=None):
         "days_since": days,
         "last_checkin": last_label,
     }
+
+
+def daily_digest(patient, checkins, status_info):
+    """One plain-language sentence for a caregiver. No diagnosis, no advice."""
+    name = patient["Patient Name"]
+    mine = checkins[checkins["Patient ID"] == patient["Patient ID"]]
+    if mine.empty:
+        return f"{name} has not completed a check-in yet."
+
+    last = mine.sort_values("Date", kind="stable").iloc[-1]
+    days = status_info["days_since"]
+    when = "today" if days == 0 else "yesterday" if days == 1 else f"{days} days ago ({last['Date']})"
+
+    meds = {"Yes": "medicines taken", "Partly": "only some medicines taken",
+            "No": "medicines not taken"}.get(last["Took medicines"], "medicines not recorded")
+    symptoms = "no symptoms reported" if not last["Symptoms"] else f"reported: {last['Symptoms']}"
+    if last["Glucose"]:
+        symptoms += f", blood glucose {last['Glucose']} mg/dL"
+    outlook = {
+        "green": "Recovery looks on track.",
+        "amber": "The care team is keeping a closer eye.",
+        "red": "The care navigator has been alerted and is following up.",
+    }[status_info["status"]]
+    return f"{name} last checked in {when}: {meds}, {symptoms}. {outlook}"

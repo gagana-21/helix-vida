@@ -221,3 +221,21 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# VCU local data and patient records
+patients.csv
+patient.csv
+patients_40.csv.xlsx
+patients_backup.csv
+checkins.csv
+consent.csv
+
+# Python environment and cache
+.venv/
+__pycache__/
+*.pyc
+
+# Local workspace and extracted duplicate
+vcu_new/
+E/
+VCU_demo.code-workspace

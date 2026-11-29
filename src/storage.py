@@ -47,3 +47,39 @@ def set_consent(patient_id: str, value: bool):
     new_row = pd.DataFrame([{"Patient ID": patient_id,
                              "Consent": "yes" if value else "no"}])
     pd.concat([df, new_row], ignore_index=True).to_csv(CONSENT_FILE, index=False)
+
+
+def delete_patient(patient_id: str):
+    """Delete a patient and their associated records."""
+
+    patients = load_patients()
+
+    if patients.empty or "Patient ID" not in patients.columns:
+        return False
+
+    updated_patients = patients[
+        patients["Patient ID"] != patient_id
+    ]
+
+    if len(updated_patients) == len(patients):
+        return False
+
+    updated_patients.to_csv(PATIENTS_FILE, index=False)
+
+    if os.path.exists(CHECKINS_FILE):
+        checkins = pd.read_csv(CHECKINS_FILE, dtype=str).fillna("")
+        if "Patient ID" in checkins.columns:
+            checkins = checkins[
+                checkins["Patient ID"] != patient_id
+            ]
+            checkins.to_csv(CHECKINS_FILE, index=False)
+
+    if os.path.exists(CONSENT_FILE):
+        consent = pd.read_csv(CONSENT_FILE, dtype=str).fillna("")
+        if "Patient ID" in consent.columns:
+            consent = consent[
+                consent["Patient ID"] != patient_id
+            ]
+            consent.to_csv(CONSENT_FILE, index=False)
+
+    return True

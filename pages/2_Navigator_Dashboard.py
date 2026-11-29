@@ -2,7 +2,7 @@ import pandas as pd
 import streamlit as st
 
 from src.alerts import LEVEL_ORDER, load_rules, patient_status
-from src.storage import load_checkins, load_patients
+from src.storage import load_checkins, load_patients, delete_patient
 
 st.set_page_config(page_title="Navigator Dashboard | VCU", page_icon="🧭", layout="wide")
 st.title("🧭 Navigator Dashboard")
@@ -55,3 +55,61 @@ st.subheader("All patients")
 choice = st.selectbox("Filter", ["All", "Red", "Amber", "Green"])
 view = df if choice == "All" else df[df["_level"] == choice.lower()]
 st.dataframe(view[show], hide_index=True)
+
+
+# PATIENT DELETION
+
+st.divider()
+st.subheader("Patient Management")
+
+st.warning(
+    "Deleting a patient permanently removes their "
+    "patient, check-in, and consent records."
+)
+
+patient_options = (
+    patients["Patient ID"]
+    .dropna()
+    .astype(str)
+    .unique()
+    .tolist()
+)
+
+if patient_options:
+    selected_id = st.selectbox(
+        "Select patient to delete",
+        patient_options,
+        format_func=lambda pid: (
+            f"{pid} — "
+            f"{patients.loc[patients['Patient ID'] == pid, 'Patient Name'].iloc[0]}"
+        ),
+        key="delete_patient_select"
+    )
+
+    selected_patient = patients[
+        patients["Patient ID"] == selected_id
+    ].iloc[0]
+
+    st.write("**Selected patient details**")
+    st.write(f"Patient ID: {selected_id}")
+    st.write(f"Patient Name: {selected_patient['Patient Name']}")
+
+    confirm_delete = st.checkbox(
+        "I understand that this action cannot be undone.",
+        key="confirm_patient_deletion"
+    )
+
+    if st.button("Delete Patient", type="primary"):
+        if confirm_delete:
+            deleted = delete_patient(selected_id)
+
+            if deleted:
+                st.success(f"Patient {selected_id} was deleted.")
+                st.rerun()
+            else:
+                st.error("Patient could not be found or deleted.")
+        else:
+            st.error("Please confirm deletion first.")
+
+else:
+    st.info("There are no patients available to delete.")

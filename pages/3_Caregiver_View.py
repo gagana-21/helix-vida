@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from src.alerts import load_rules, patient_status
+from src.alerts import daily_digest, load_rules, patient_status
 from src.storage import get_consent, load_checkins, load_patients
 
 st.set_page_config(page_title="Caregiver View | VCU", page_icon="👪")
@@ -32,6 +32,12 @@ MESSAGE = {
 }
 kind, text = MESSAGE[s["status"]]
 getattr(st, kind)(text)
+
+digest = daily_digest(patient, checkins, s)
+st.markdown("#### Today's update")
+st.write(digest)
+st.caption("Copy this to send to family (prototype: nothing is sent automatically).")
+st.code(digest, language=None)
 
 st.write("**Last check-in:**", s["last_checkin"])
 st.write("**Days since last check-in:**", s["days_since"])
