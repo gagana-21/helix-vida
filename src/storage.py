@@ -116,6 +116,36 @@ def save_contact(patient_id: str, navigator: str, note: str, status: str):
     _save_table("_vcu_demo_contacts", CONTACTS_FILE, updated)
 
 
+def save_synthetic_data(patients_df, checkins_df, consent_df):
+    """Replace only SYN-prefixed records, preserving all non-synthetic records."""
+    def remove_synthetic(df):
+        if df.empty or "Patient ID" not in df.columns:
+            return df.copy()
+        ids = df["Patient ID"].astype(str)
+        return df.loc[~ids.str.startswith("SYN")].copy()
+
+    patients = pd.concat(
+        [remove_synthetic(load_patients()), patients_df], ignore_index=True
+    )
+    checkins = pd.concat(
+        [remove_synthetic(load_checkins()), checkins_df], ignore_index=True
+    )
+    consent = _load_table("_vcu_demo_consent", CONSENT_FILE, CONSENT_COLUMNS)
+    consent = pd.concat([remove_synthetic(consent), consent_df], ignore_index=True)
+    contacts = remove_synthetic(load_contacts())
+
+    _save_table("_vcu_demo_patients", PATIENTS_FILE, patients)
+    _save_table("_vcu_demo_checkins", CHECKINS_FILE, checkins)
+    _save_table("_vcu_demo_consent", CONSENT_FILE, consent)
+    _save_table("_vcu_demo_contacts", CONTACTS_FILE, contacts)
+
+    return {
+        "patients": len(patients_df),
+        "checkins": len(checkins_df),
+        "consents": len(consent_df),
+    }
+
+
 def delete_patient(patient_id: str) -> bool:
     """Delete a patient and all associated check-in, consent, and call-log records."""
     patients = load_patients()
